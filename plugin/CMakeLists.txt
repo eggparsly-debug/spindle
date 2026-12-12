@@ -15,6 +15,7 @@ set (CMAKE_CXX_STANDARD_REQUIRED ON)
 set (CMAKE_POSITION_INDEPENDENT_CODE ON)
 if (MSVC)
     set (CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")   # static CRT: nothing extra to install
+    add_compile_options ("$<$<COMPILE_LANGUAGE:CXX>:/utf-8>")                    # sources are UTF-8 (UI strings)
 endif()
 
 option (SPINDLE_BUILD_PLUGIN "Build the VST3 plugin" ON)
