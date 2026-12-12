@@ -39,7 +39,8 @@ void PlaybackRenderer::releaseResources()
 bool PlaybackRenderer::processBlock (juce::AudioBuffer<float>& out, juce::AudioProcessor::Realtime realtime, const juce::AudioPlayHead::PositionInfo& pos) noexcept
 {
     out.clear();
-    if (! pos.getIsPlaying()) return true;
+    const juce::ScopedTryReadLock edit (doc.processLock);   // the host is mid-edit: skip this block
+    if (! edit.isLocked() || ! pos.getIsPlaying()) return true;
 
     const int n = out.getNumSamples();
     const auto t0 = pos.getTimeInSamples().orFallback (0);

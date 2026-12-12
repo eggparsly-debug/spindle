@@ -40,6 +40,10 @@ public:
     static juce::String idOf (const juce::ARAAudioModification*);
 
     // ---- audio thread ----
+    /** held (read) by the playback renderers while they process; the host's edits take it for writing */
+    juce::ReadWriteLock processLock;
+    /** blocking version, for the model thread */
+    ClipPlayback getPlayback (const juce::String& id) const;
     /** copy the clip's playback settings; false if busy (just skip this block) */
     bool tryGetPlayback (const juce::String& id, ClipPlayback& out) const;
 
@@ -58,7 +62,7 @@ public:
     static juce::PropertiesFile& settings();
 
 protected:
-    void willBeginEditing (juce::ARADocument*) override {}
+    void willBeginEditing (juce::ARADocument*) override { processLock.enterWrite(); }
     void didEndEditing (juce::ARADocument*) override;
     juce::ARAAudioModification* doCreateAudioModification (juce::ARAAudioSource*, ARA::ARAAudioModificationHostRef,
                                                            const juce::ARAAudioModification* toClone) noexcept override;
@@ -102,6 +106,7 @@ private:
 
     CdpRunner cdpRunner;
     std::unique_ptr<JsCore> jsCore;
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);   // for async callbacks
     double sampleRate = 48000;
 
     mutable juce::SpinLock playLock;

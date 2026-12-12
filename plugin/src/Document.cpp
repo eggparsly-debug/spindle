@@ -19,6 +19,7 @@ juce::PropertiesFile& Document::settings()
 
 Document::~Document()
 {
+    *alive = false;
     cancelPendingUpdate();
     jsCore.reset();
     if (listening && getDocument() != nullptr) getDocument()->removeListener (&docListener);
@@ -170,7 +171,15 @@ void Document::syncToCore()
 
 void Document::didEndEditing (juce::ARADocument*)
 {
+    processLock.exitWrite();
     syncToCore();
+}
+
+ClipPlayback Document::getPlayback (const juce::String& id) const
+{
+    const juce::SpinLock::ScopedLockType sl (playLock);
+    auto it = playback.find (id);
+    return it == playback.end() ? ClipPlayback() : it->second;
 }
 
 juce::ARAAudioModification* Document::doCreateAudioModification (juce::ARAAudioSource* src, ARA::ARAAudioModificationHostRef ref,
@@ -195,8 +204,8 @@ void Document::doGetPlaybackRegionHeadAndTailTime (const ARA::PlugIn::PlaybackRe
 {
     *head = 0; *tail = 0;
     auto* pr = static_cast<const juce::ARAPlaybackRegion*> (region);
-    ClipPlayback p;
-    if (tryGetPlayback (idOf (pr->getAudioModification()), p) && p.ringTail && p.render)
+    auto p = getPlayback (idOf (pr->getAudioModification()));
+    if (p.ringTail && p.render)
         *tail = juce::jmax (0.0, p.render->buffer.getNumSamples() / p.render->sampleRate - pr->getDurationInPlaybackTime());
 }
 
@@ -274,7 +283,8 @@ void Document::published (const Published& p)
     if (p.render)
     {
         // let the host know the clip's sound changed (Cakewalk re-reads tails, bounces etc.)
-        juce::MessageManager::callAsync ([this, id = p.regionId] {
+        juce::MessageManager::callAsync ([this, alive = alive, id = p.regionId] {
+            if (! *alive) return;
             if (auto* doc = getDocument())
                 for (auto* src : doc->getAudioSources())
                     for (auto* m : src->getAudioModifications())

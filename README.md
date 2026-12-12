@@ -29,7 +29,7 @@ Every push builds it on GitHub Actions. Under **Actions → latest run → Artif
 
 ```
 nuget install Microsoft.Web.WebView2 -OutputDirectory %TEMP%\nuget
-cmake -S plugin -B build -G "Visual Studio 17 2022" -A x64 -DJUCE_WEBVIEW2_PACKAGE_LOCATION=%TEMP%\nuget
+cmake -S plugin -B build -A x64 -DJUCE_WEBVIEW2_PACKAGE_LOCATION=%TEMP%\nuget
 cmake --build build --config Release --target Spindle_VST3
 ```
 
