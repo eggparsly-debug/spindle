@@ -72,7 +72,7 @@ juce_add_binary_data (SpindleScripts NAMESPACE SpindleScripts HEADER_NAME Spindl
 
 set (SPINDLE_CORE_SOURCES
     src/CdpRunner.cpp src/CdpRunner.h
-    src/Process.cpp src/Process.h
+    src/ChildProcessRunner.cpp src/ChildProcessRunner.h
     src/JsCore.cpp src/JsCore.h
     src/Scripts.cpp src/Scripts.h)
 

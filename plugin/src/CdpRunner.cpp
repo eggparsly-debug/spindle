@@ -1,5 +1,5 @@
 #include "CdpRunner.h"
-#include "Process.h"
+#include "ChildProcessRunner.h"
 
 namespace spindle
 {

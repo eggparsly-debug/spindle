@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # CDP8 for Windows, cross-compiled with MinGW-w64 (64-bit, no DLLs beyond Windows' own)
   cdp-windows:
