@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>Spindle prototype in Fakewalk</title>
+<meta name="claude:search" content="A browser prototype of Spindle, a node-based Composers Desktop Project (CDP) plugin, running inside Fakewalk, a fake DAW test host. Apply Spindle to clips as Region FX, patch CDP processes like waveset repeat, brassage, spectral blur and morph, draw envelope or sequence lanes, and keep results tempo-locked. Includes a playable note-bank instrument with mod-wheel layers and a phrase-render mode.">
+<link rel="stylesheet" href="fakewalk/fakewalk.css">
+<link rel="stylesheet" href="spindle/spindle.css">
+</head>
+<body>
+<div id="host"></div>
+<!-- the host (Fakewalk). Delete these two lines + the demo below and nothing in spindle/ breaks except the adapter -->
+<script src="fakewalk/fakewalk.js"></script>
+<!-- the plugin: engine slot -> render core -> processing -> editor -->
+<script src="spindle/cdp/manifest.js"></script>   <!-- which CDP8 families are compiled; each loads on first use -->
+<script src="spindle/engine/cdp-js.js"></script>
+<script src="spindle/engine/specs.js"></script>
+<script src="spindle/engine/engine.js"></script>
+<script src="spindle/core/core.js"></script>
+<script src="spindle/plugin.js"></script>
+<script src="spindle/ui.js"></script>
+<script>
+{
+  Fakewalk.registerPlugin(SpindlePlugin);
+  const app = Fakewalk.mount(document.getElementById('host'), { title: 'Fakewalk' });
+  window.fakewalk = app;
+  const sr = app.sr, sec = b => b * 0.5;   // demo is written at 120 bpm
+
+  /* ---------- demo sounds, synthesised so the page needs no files ---------- */
+  const N = s => new Float32Array(Math.round(s * sr));
+  function drums(bars) {
+    const L = N(bars * 2), R = N(bars * 2); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 * 2 - 1;
+    for (let b = 0; b < bars * 4; b++) {
+      const at = Math.round(sec(b) * sr);
+      if (b % 2 === 0) for (let i = 0; i < sr * 0.35; i++) { const t = i / sr, v = Math.sin(2 * Math.PI * (50 + 120 * Math.exp(-t * 30)) * t) * Math.exp(-t * 9) * 0.9; L[at + i] += v; R[at + i] += v; }
+      if (b % 2 === 1) for (let i = 0; i < sr * 0.25; i++) { const t = i / sr, v = (rnd() * 0.6 + Math.sin(2 * Math.PI * 190 * t) * 0.4) * Math.exp(-t * 18) * 0.7; L[at + i] += v; R[at + i] += v * 0.9; }
+      for (const off of [0, 0.5]) { const a2 = Math.round(sec(b + off) * sr); for (let i = 0; i < sr * 0.05; i++) { const v = rnd() * Math.exp(-i / sr * 90) * 0.25; L[a2 + i] += v * 0.8; R[a2 + i] += v; } }
+    }
+    return [L, R];
+  }
+  function pad(bars) {
+    const L = N(bars * 2), R = N(bars * 2), chords = [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 55, 59]];
+    for (let i = 0; i < L.length; i++) {
+      const t = i / sr, c = chords[Math.floor(t / 2) % 4], env = Math.min(1, (t % 2) * 4) * Math.min(1, (2 - t % 2) * 6) * 0.11;
+      let l = 0, r = 0; for (const m of c) { const f = 440 * Math.pow(2, (m - 69) / 12); for (const [d, s] of [[0.997, -1], [1.003, 1]]) { const ph = (t * f * d) % 1, v = (1 - 2 * ph) * env; if (s < 0) l += v; else r += v; } }
+      L[i] = l; R[i] = r;
+    }
+    return [L, R];
+  }
+  function voice(bars) {   // pulse train through three formant resonators, gliding vowels
+    const out = N(bars * 2), mel = [64, 67, 69, 67, 64, 62, 60, 62];
+    const V = [[730, 1090, 2440], [270, 2290, 3010], [300, 870, 2240], [530, 1840, 2480]];
+    const st = [[0, 0], [0, 0], [0, 0]]; let ph = 0;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / sr, k = Math.floor(t / 1), f0 = 440 * Math.pow(2, (mel[k % mel.length] - 69) / 12) * (1 + 0.006 * Math.sin(t * 33));
+      ph += f0 / sr; let src = 0; if (ph >= 1) { ph -= 1; src = 1; }
+      const vi = (t / 2) % 4, a = V[Math.floor(vi)], b = V[(Math.floor(vi) + 1) % 4], fr = vi % 1, fs = a.map((x, j) => x + (b[j] - x) * fr);
+      let y = 0; fs.forEach((F, j) => { const bw = 80 + j * 40, rr = Math.exp(-Math.PI * bw / sr), th = 2 * Math.PI * F / sr, s = st[j];
+        const v = src * (1 - rr) + 2 * rr * Math.cos(th) * s[0] - rr * rr * s[1]; s[1] = s[0]; s[0] = v; y += v / (j + 1); });
+      const env = Math.min(1, (t % 1) * 20) * Math.min(1, (1 - t % 1) * 10);
+      out[i] = y * env * 0.5;
+    }
+    return [out];
+  }
+
+  /* ---------- demo session ---------- */
+  const tD = app.addTrack({ name: 'Drums' }), tP = app.addTrack({ name: 'Pad' }), tV = app.addTrack({ name: 'Voice' }), tI = app.addTrack({ name: 'Spindle synth', kind: 'instrument' });
+  const sD = app.addSource('Drum loop', drums(4)), sP = app.addSource('Pad chords', pad(4)), sV = app.addSource('Voice', voice(4));
+  const cD1 = app.addAudioClip(tD, sD, 0, { name: 'Drums dry' }), cD2 = app.addAudioClip(tD, sD, 16, { name: 'Drums · waveset ×3, per-slice' });
+  const cP = app.addAudioClip(tP, sP, 0, { name: 'Pad → Voice morph' }), cV = app.addAudioClip(tV, sV, 0, { name: 'Voice (source only)' });
+  const C = SpindleCore;
+
+  // Voice: Spindle on it so others can link to it, but the clip itself plays nothing
+  app.setRegionFx(cV, 'spindle', { sourceMode: 'silent' });
+
+  // Pad: morph the pad into the voice over 3 bars, through the shared document (no bus)
+  { const i = C.makeNode('input', 30, 50), s = C.makeNode('source', 30, 150), m = C.makeNode('morph morph', 250, 90), o = C.makeNode('output', 480, 95);
+    s.source = { regionId: cV.id, take: 'dry' };
+    Object.assign(m.params.as, { value: 2 }); Object.assign(m.params.ae, { value: 14 }); Object.assign(m.params.fs, { value: 4 }); Object.assign(m.params.fe, { value: 15 });
+    app.setRegionFx(cP, 'spindle', { graph: { nodes: [i, s, m, o], edges: [{ from: i.id, to: m.id, port: 0 }, { from: s.id, to: m.id, port: 1 }, { from: m.id, to: o.id, port: 0 }] }, sel: m.id, sourceMode: 'process', tail: 'cut' }); }
+
+  // Drums, second clip: waveset repeat stretches time 3×; per-slice guardrail keeps every 1/8 on the grid
+  { const i = C.makeNode('input', 30, 120), w = C.makeNode('distort repeat', 230, 120), o = C.makeNode('output', 450, 120);
+    w.params.multiplier.value = 3; w.params.cyclecnt.mode = 'env'; w.params.cyclecnt.points = [[0, 1], [8, 6], [16, 24]]; w.time = { mode: 'slice', grid: 0.5, quality: 'spectral' };
+    app.setRegionFx(cD2, 'spindle', { graph: { nodes: [i, w, o], edges: [{ from: i.id, to: w.id, port: 0 }, { from: w.id, to: o.id, port: 0 }] }, sel: w.id, lane: { node: w.id, param: 'cyclecnt' } }); }
+
+  // Instrument: note bank, mod wheel morphs waveset repeat + blur
+  app.setInstrument(tI, 'spindle');
+  app.addMidiClip(tI, 0, 16, [60, 63, 67, 70, 67, 63, 58, 62].map((p, k) => ({ beat: k * 2, len: 1.5, pitch: p, vel: 100 })));
+  tI.vol = -4; tD.vol = -3; tI.arm = true;
+  app.p.loop = { on: true, start: 0, end: 32 }; app.updTransport(); app.renderHeads();
+  app.sel.track = tP; app.sel.clip = cP; app.renderHeads();
+  app.updSel(); app.fitView();
+  app.note('Demo loaded. Press ▶. Bars 1–4: dry drums + pad morphing into the voice. Bars 5–8: processed drums, kept on the grid. Double-tap a clip to manage its effects.');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+build/
+build-*/
+plugin/build*/
+out/
+*.user
+.vs/
+.vscode/
+renders/
+test.wav

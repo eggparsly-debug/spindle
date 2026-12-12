@@ -1,0 +1,86 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # CDP8 for Windows, cross-compiled with MinGW-w64 (64-bit, no DLLs beyond Windows' own)
+  cdp-windows:
+    name: CDP8 for Windows (MinGW cross-build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MinGW-w64
+        run: sudo apt-get update && sudo apt-get install -y mingw-w64
+      - name: Build CDP8
+        run: |
+          git clone --depth 1 https://github.com/ComposersDesktop/CDP8.git cdp8
+          grep -rl "stdlib=libc++" --include=CMakeLists.txt cdp8 | xargs sed -i 's/ -stdlib=libc++//g'
+          cmake -S cdp8 -B cdp8/build -DCMAKE_TOOLCHAIN_FILE=$PWD/plugin/cmake/mingw-w64.cmake -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_C_FLAGS="-w -fcommon" -DCMAKE_CXX_FLAGS="-w" -DCMAKE_CXX_FLAGS_RELEASE="-O2 -std=c++11"
+          cmake --build cdp8/build --parallel 4 -- -k || true
+      - name: Collect the programs Spindle uses
+        run: |
+          mkdir -p cdp-win
+          node plugin/tests/cdp_families.js prototype/spindle/engine/specs.js > families.txt
+          for f in $(cat families.txt); do cp "cdp8/NewRelease/$f.exe" cdp-win/ || echo "missing $f"; done
+          x86_64-w64-mingw32-strip cdp-win/*.exe
+          cp cdp8/LICENSE cdp-win/CDP8-LICENSE.txt
+          echo "CDP8 (LGPL-2.1), https://github.com/ComposersDesktop/CDP8 @ $(git -C cdp8 rev-parse --short HEAD)" > cdp-win/README.txt
+          ls cdp-win | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cdp-windows
+          path: cdp-win/
+
+  windows:
+    name: Windows VST3 (ARA2)
+    needs: cdp-windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache dependencies (JUCE, ARA SDK, QuickJS)
+        uses: actions/cache@v4
+        with:
+          path: build/_deps
+          key: deps-win-${{ hashFiles('plugin/CMakeLists.txt') }}
+
+      - name: Configure
+        run: cmake -S plugin -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build plugin and core test
+        run: cmake --build build --config Release --target Spindle_VST3 SpindleCoreTest --parallel
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: cdp-windows
+          path: cdp
+
+      - name: Core test (prototype JS in QuickJS + CDP8 .exe processes)
+        shell: pwsh
+        run: |
+          python plugin/tests/make_test_wav.py test.wav
+          build/SpindleCoreTest_artefacts/Release/SpindleCoreTest.exe "$PWD/cdp" test.wav renders
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package (CDP bundled inside the plug-in)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item -Recurse build/Spindle_artefacts/Release/VST3/Spindle.vst3 out/
+          New-Item -ItemType Directory -Force out/Spindle.vst3/Contents/Resources | Out-Null
+          Copy-Item -Recurse cdp out/Spindle.vst3/Contents/Resources/cdp
+          Copy-Item plugin/INSTALL.txt out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Spindle-Windows-VST3
+          path: out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-test-renders-windows
+          path: renders/

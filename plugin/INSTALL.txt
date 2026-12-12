@@ -1,0 +1,20 @@
+Spindle — VST3 + ARA2 Region FX (Windows, 64-bit)
+==================================================
+
+Install
+  1. Copy the whole "Spindle.vst3" folder to:  C:\Program Files\Common Files\VST3\
+  2. Start Cakewalk. If Spindle doesn't show up, open Preferences > File > VST Settings and press "Scan".
+
+Use
+  - Right-click an audio clip > Region FX > Spindle.
+  - The Spindle window shows that clip's node graph; edits re-render the clip in the background.
+  - Clips with Spindle on them can be linked from any other Spindle ("+ Linked clip").
+  - Everything is saved inside the Cakewalk project.
+
+CDP
+  - CDP8's programs are bundled inside Spindle.vst3\Contents\Resources\cdp (LGPL-2.1).
+  - To use your own CDP install instead, press "Choose CDP folder…" at the top of the Spindle window
+    and pick the folder with distort.exe, pvoc.exe, … (e.g. C:\CDPR8\_cdp\_cdprogs).
+
+Requirements
+  - Windows 10/11 with the WebView2 runtime (built into Windows 11 and current Windows 10).
