@@ -91,7 +91,7 @@ jobs:
           build/SpindleSynthTest_artefacts/Release/SpindleSynthTest.exe "$PWD/cdp" test.wav synth-renders 2>&1 | Tee-Object -FilePath synthtest.log
           $code = $LASTEXITCODE
           Get-Content synthtest.log | Select-String -Pattern "FAILED" | ForEach-Object { Write-Output "::error::synth test: $($_.Line.Trim())" }
-          if ($code -ne 0) { Get-Content synthtest.log | Select-Object -Last 10 | ForEach-Object { Write-Output "::error::synth test: $($_.Trim())" }; exit 1 }
+          if ($code -ne 0) { Write-Output "::error::synth test exit code $code"; Get-Content synthtest.log | Select-Object -Last 6 | ForEach-Object { Write-Output "::error::synth test: $($_.Trim())" }; exit 1 }
           Write-Output "::notice::synth test: $((Get-Content synthtest.log | Select-String -Pattern '  OK ').Count) checks OK"
 
       - name: Package (CDP bundled inside each plug-in)

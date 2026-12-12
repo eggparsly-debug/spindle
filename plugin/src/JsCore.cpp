@@ -336,6 +336,7 @@ namespace
         JSValue funcs[2];
         auto promise = JS_NewPromiseCapability (c, funcs);
         auto& core = self (c);
+        if (core.closing) { JS_FreeValue (c, funcs[0]); JS_FreeValue (c, funcs[1]); JS_FreeValue (c, promise); return JS_ThrowPlainError (c, "Spindle is closing"); }
         // the resolve/reject functions stay alive (dup'd) until the job comes back to the JS thread
         auto resolve = std::make_shared<JSValue> (funcs[0]), reject = std::make_shared<JSValue> (funcs[1]);
         core.cdpPool.addJob ([&core, steps, files, resolve, reject] {
@@ -533,10 +534,15 @@ JsCore::JsCore (Host& h, CdpRunner& r, std::vector<Script> s, double sr)
 
 JsCore::~JsCore()
 {
-    cdpPool.removeAllJobs (true, 30000);   // running CDP processes finish (or time out) first
+    // no new CDP jobs from here on; running ones finish (or time out) and hand their results back
+    // to the still-running JS thread, which frees them; then the thread stops; then anything that
+    // slipped in meanwhile is waited for while the queue it posts to still exists
+    closing = true;
+    cdpPool.removeAllJobs (true, 30000);
     signalThreadShouldExit();
     wake.signal();
     stopThread (20000);
+    cdpPool.removeAllJobs (true, 30000);
 }
 
 void JsCore::post (std::function<void()> fn)

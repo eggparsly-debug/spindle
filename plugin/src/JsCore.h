@@ -87,7 +87,8 @@ public:
     // ---- for the native functions (JsCore.cpp) ----
     Host& host;
     CdpRunner& cdp;
-    std::atomic<LinkHub*> links { nullptr };   // set by the owner before the core starts (cross-plugin links)
+    std::atomic<LinkHub*> links { nullptr };
+    std::atomic<bool> closing { false };   // set by the owner before the core starts (cross-plugin links)
     juce::ThreadPool cdpPool { 2 };     // CDP jobs run here; the JS thread awaits a promise
     JSContext* context() const noexcept { return ctx; }
 
