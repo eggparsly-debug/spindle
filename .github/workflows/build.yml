@@ -48,10 +48,14 @@ jobs:
           path: build/_deps
           key: deps-win-${{ hashFiles('plugin/CMakeLists.txt') }}
 
+      - name: WebView2 SDK (NuGet)
+        shell: pwsh
+        run: nuget install Microsoft.Web.WebView2 -OutputDirectory "$env:RUNNER_TEMP/nuget" -NonInteractive
+
       - name: Configure
         shell: pwsh
         run: |
-          cmake -S plugin -B build -G "Visual Studio 17 2022" -A x64 2>&1 | Tee-Object -FilePath configure.log
+          cmake -S plugin -B build -G "Visual Studio 17 2022" -A x64 -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:RUNNER_TEMP/nuget" 2>&1 | Tee-Object -FilePath configure.log
           if ($LASTEXITCODE -ne 0) { Get-Content configure.log | Select-String -Pattern "error|Error" | Select-Object -First 15 | ForEach-Object { Write-Output "::error::configure: $($_.Line.Trim())" }; exit 1 }
 
       - name: Build plugin and core test

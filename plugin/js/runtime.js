@@ -63,9 +63,8 @@
   const ensureDc = () => dc || (dc = SpindlePlugin.createDocController(api));
   const live = i => ({ tail: i.state.tail, sourceMode: i.state.sourceMode, live: i.state.live });
   function peaks(a, n = 1200) {   // compact waveform for the editor
-    if (!a) return null; const c = a.channels[0], step = Math.max(1, Math.floor(c.length / n)), out = [];
-    for (let i = 0; i < c.length; i += step) { let m = 0; for (let k = i; k < Math.min(c.length, i + step); k++) m = Math.max(m, Math.abs(c[k])); out.push(+m.toFixed(3)); }
-    return { rate: a.sr / step, peaks: out };
+    if (!a) return null; const p = SpindleNative.peaks(a.channels[0], n);
+    return { rate: a.sr / p.step, peaks: p.peaks };
   }
 
   G.__spindle = {

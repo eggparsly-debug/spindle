@@ -125,8 +125,31 @@ int main (int argc, char** argv)
         }
         else { std::cout << "  FAILED " << st << std::endl; ++failures; }
     }
-    auto snap = core.call ([&] { return core.invoke ("snapshot", { "r-chords" }); });
+    // responsiveness: while a long CDP job runs, the core must still answer the editor quickly
+    {
+        std::cout << "== responsive during a long render" << std::endl;
+        auto state = core.call ([&] { return core.invoke ("evalJs", { "JSON.stringify((()=>{const C=SpindleCore,g=C.defaultGraph(),n=C.makeNode('stretch time',200,40);n.params.timestretch.value=12;"
+            "const i=g.nodes.find(x=>x.type==='input'),o=g.nodes.find(x=>x.type==='output');g.nodes=[i,n,o];g.edges=[{from:i.id,to:n.id,port:0},{from:n.id,to:o.id,port:0}];return {graph:g};})())" }); });
+        auto regions = "[{\"id\":\"r-long\",\"name\":\"long\",\"trackName\":\"Test\",\"sourceId\":\"src1\",\"startSec\":0,\"durationSec\":" + juce::String (len)
+                     + ",\"offsetSec\":0,\"startBeat\":0,\"state\":" + juce::JSON::toString (juce::var (state)) + "}]";
+        core.post ([&core, regions] { core.invoke ("setRegions", { regions }); });
+        bool sawBusy = false; juce::uint32 worst = 0;
+        for (int k = 0; k < 40; ++k)
+        {
+            juce::Thread::sleep (100);
+            auto t = juce::Time::getMillisecondCounter();
+            auto snap = core.call ([&] { return core.invoke ("snapshot", { "r-long" }); }, 2000);
+            worst = juce::jmax (worst, juce::Time::getMillisecondCounter() - t);
+            if (snap.contains ("\"cls\":\"busy\"")) sawBusy = true;
+            const juce::ScopedLock sl (host.lock);
+            if (host.renders.count ("r-long")) break;
+        }
+        std::cout << "  slowest snapshot while rendering: " << worst << " ms" << (sawBusy ? "" : " (render finished before it could be measured)") << std::endl;
+        if (worst > 500) { std::cout << "  FAILED: core blocked during CDP" << std::endl; ++failures; }
+    }
+    auto snap = core.call ([&] { return core.invoke ("snapshot", { "r-long" }); });
     std::cout << "snapshot bytes: " << snap.length() << std::endl;
+    if (snap.isEmpty()) { std::cout << "  FAILED: empty snapshot" << std::endl; ++failures; }
     outDir.getChildFile ("snapshot.json").replaceWithText (snap);
     return failures;
 }

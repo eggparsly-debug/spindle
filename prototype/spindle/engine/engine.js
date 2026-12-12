@@ -160,6 +160,7 @@
 
   /* ---------------- WAV codec (float32 out, PCM/float/extensible in) ---------------- */
   function wavEncode({ channels, sr }) {
+    if (root.SpindleNative && root.SpindleNative.wavEncode) return root.SpindleNative.wavEncode({ channels, sr });   // the VST does this in C++
     const n = channels[0].length, c = channels.length, buf = new ArrayBuffer(44 + n * c * 4), v = new DataView(buf);
     const w = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
     w(0, 'RIFF'); v.setUint32(4, 36 + n * c * 4, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true);
@@ -169,6 +170,7 @@
     return new Uint8Array(buf);
   }
   function wavDecode(bytes) {
+    if (root.SpindleNative && root.SpindleNative.wavDecode) return root.SpindleNative.wavDecode(bytes);   // (also zeroes garbage samples)
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     let o = 12, fmt = null;
     while (o + 8 <= v.byteLength) {
@@ -207,7 +209,7 @@
       backendFor: key => useWasm(key) ? 'CDP8 (WebAssembly)' : js.has(key) ? 'JS port (no CDP8 build shipped)' : 'unavailable',
       run(job) {
         const key = job.key || job.program, j = { ...job, key };
-        const clean = r => { for (const c of r.channels) for (let i = 0; i < c.length; i++) if (!(Math.abs(c[i]) < 64)) c[i] = 0; return r; };   // some CDP modes emit NaN or garbage (e.g. 1e34) samples
+        const clean = r => { if (root.SpindleNative) return r; for (const c of r.channels) for (let i = 0; i < c.length; i++) if (!(Math.abs(c[i]) < 64)) c[i] = 0; return r; };   // some CDP modes emit NaN or garbage (e.g. 1e34) samples
         if (useWasm(key)) return wasm.run(j).then(clean).catch(e => { throw new Error(friendly(e.message)); });
         if (js.has(key)) return js.run(j).then(clean);
         return Promise.reject(new Error(`${key}: needs the CDP8 WASM build (spindle/cdp/${(root.SpindleSpecs.specs[key] || { program: key }).program.split(' ')[0]}.js)`));

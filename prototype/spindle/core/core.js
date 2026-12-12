@@ -262,8 +262,9 @@
 
   /* onset detection for Beat-lock: spectral-flux with adaptive threshold */
   function onsets(a, minGapSec = 0.06) {
-    const x = mixMono(a), N = 1024, H = 256, sr = a.sr, an = SpindleCDPJSModule().pvAnal(x, sr, N);
-    const flux = an.frames.map((f, i) => { if (!i) return 0; const p = an.frames[i - 1]; let s = 0; for (let v = 0; v < f.length; v += 2) { const d = f[v] - p[v]; if (d > 0) s += d; } return s; });
+    const x = mixMono(a), N = 1024, H = 256, sr = a.sr, nat = root.SpindleNative && root.SpindleNative.onsetFlux;
+    const an = nat ? root.SpindleNative.onsetFlux(x) : SpindleCDPJSModule().pvAnal(x, sr, N);   // the VST computes the flux in C++
+    const flux = nat ? an.flux : an.frames.map((f, i) => { if (!i) return 0; const p = an.frames[i - 1]; let s = 0; for (let v = 0; v < f.length; v += 2) { const d = f[v] - p[v]; if (d > 0) s += d; } return s; });
     const out = [0]; const W = 8; let last = 0;
     const fmax = Math.max(...flux), floor = fmax * 0.12;
     for (let i = 1; i < flux.length - 1; i++) {
@@ -357,6 +358,7 @@
 
   /* mono/stereo cleanup + peak safety for playback */
   function finalise(a, nch = 2) {
+    if (root.SpindleNative && root.SpindleNative.finalise) { const r = root.SpindleNative.finalise(a.channels, nch); return { sr: a.sr, channels: r.channels, peak: r.peak }; }
     const chs = []; for (let k = 0; k < nch; k++) chs.push(Float32Array.from(a.channels[Math.min(k, a.channels.length - 1)]));
     let pk = 0; for (const c of chs) for (let i = 0; i < c.length; i++) pk = Math.max(pk, Math.abs(c[i]));
     if (pk > 0.99) for (const c of chs) for (let i = 0; i < c.length; i++) c[i] *= 0.99 / pk;
