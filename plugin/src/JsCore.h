@@ -28,7 +28,20 @@ struct Published
     juce::String tail = "cut", sourceMode = "process";
     bool hasLive = false;
     float cutoff = 1.0f, res = 0.1f, drive = 0.0f;
+    juce::String settings;           // JSON of everything else the audio side uses (Synthside)
+    bool clear = false;              // drop the current render
 };
+
+/** Spindle Synthside's note bank: every key of the range, rendered once per mod-wheel layer. */
+struct Bank
+{
+    double sampleRate = 48000;
+    std::vector<int> pitches;
+    std::vector<std::vector<AudioPtr>> layers;   // [layer][pitch index]
+};
+using BankPtr = std::shared_ptr<const Bank>;
+
+class LinkHub;
 
 /** Runs the prototype's JavaScript (specs, core, engine, plugin) in QuickJS on its own thread.
 
@@ -44,6 +57,7 @@ public:
         /** read clip audio (ARA audio source, by persistent id), any thread-safe way */
         virtual AudioPtr readAudio (const juce::String& sourceId, double offsetSec, double durationSec) = 0;
         virtual void published (const Published&) = 0;
+        virtual void publishedBank (const juce::String&, BankPtr) {}
         virtual void statusChanged (const juce::String& regionId, const juce::String& text, const juce::String& cls, double progress) = 0;
         virtual void jsEvent (const juce::String& json) = 0;
         /** the JS side's latest state for a clip (kept in C++ so saving never waits on the JS thread) */
@@ -73,6 +87,7 @@ public:
     // ---- for the native functions (JsCore.cpp) ----
     Host& host;
     CdpRunner& cdp;
+    std::atomic<LinkHub*> links { nullptr };   // set by the owner before the core starts (cross-plugin links)
     juce::ThreadPool cdpPool { 2 };     // CDP jobs run here; the JS thread awaits a promise
     JSContext* context() const noexcept { return ctx; }
 

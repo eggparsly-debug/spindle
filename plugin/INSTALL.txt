@@ -1,20 +1,37 @@
-Spindle — VST3 + ARA2 Region FX (Windows, 64-bit)
-==================================================
+Spindle — VST3 plug-ins for Cakewalk (Windows, 64-bit)
+=====================================================
+
+  Spindle.vst3             Region FX (ARA2): a CDP node graph on any audio clip
+  Spindle Synthside.vst3   Instrument (VSTi): the same graphs, played from MIDI
 
 Install
-  1. Copy the whole "Spindle.vst3" folder to:  C:\Program Files\Common Files\VST3\
-  2. Start Cakewalk. If Spindle doesn't show up, open Preferences > File > VST Settings and press "Scan".
+  1. Copy both folders ("Spindle.vst3" and "Spindle Synthside.vst3") to:
+       C:\Program Files\Common Files\VST3\
+  2. Start Cakewalk. If they don't show up, open Preferences > File > VST Settings and press "Scan".
 
-Use
+Spindle (Region FX)
   - Right-click an audio clip > Region FX > Spindle.
-  - The Spindle window shows that clip's node graph; edits re-render the clip in the background.
-  - Clips with Spindle on them can be linked from any other Spindle ("+ Linked clip").
+  - The window shows that clip's node graph; edits re-render the clip in the background.
   - Everything is saved inside the Cakewalk project.
 
+Spindle Synthside (instrument)
+  - Insert > Soft Synth > Spindle Synthside (or drop it on an instrument track).
+  - Note bank mode: every key in the range is rendered through the graph (once per mod-wheel
+    layer); play it live, the wheel (CC1) crossfades the layers. A plain saw plays while it builds.
+  - Phrase render mode: press "Arm capture", play your MIDI clip (or play live), stop.
+    The pass is rendered through the graph as one piece and plays locked to the timeline.
+  - Live stage (cutoff / reso / drive) runs after the render; "Learn" maps a knob on your keyboard.
+
+Links between them
+  - Any Spindle can read any other: clips and synths show up under "+ Linked clip" (their dry or
+    processed audio) and under "Follow notes" (a synth's captured phrase, a clip's melody).
+  - Editing one re-renders whatever reads it.
+
 CDP
-  - CDP8's programs are bundled inside Spindle.vst3\Contents\Resources\cdp (LGPL-2.1).
-  - To use your own CDP install instead, press "Choose CDP folder…" at the top of the Spindle window
+  - CDP8's programs are bundled inside each plug-in (Contents\Resources\cdp, LGPL-2.1).
+  - To use your own CDP install instead, press "Choose CDP folder…" at the top of the window
     and pick the folder with distort.exe, pvoc.exe, … (e.g. C:\CDPR8\_cdp\_cdprogs).
+    Both plug-ins share that setting.
 
 Requirements
   - Windows 10/11 with the WebView2 runtime (built into Windows 11 and current Windows 10).

@@ -1,4 +1,5 @@
 #include "JsCore.h"
+#include "LinkHub.h"
 
 extern "C" {
 #include "quickjs.h"
@@ -400,7 +401,22 @@ namespace
         return o;
     }
 
-    // publish(regionId, {sr?, channels?, key?, tail?, sourceMode?, live?})
+    /** an Audio from a JS array of typed arrays (copied) */
+    AudioPtr audioFrom (JSContext* c, JSValueConst chs, double sr)
+    {
+        if (! JS_IsArray (chs)) return nullptr;
+        Channels ch; readChannels (c, chs, ch);
+        auto audio = std::make_shared<Audio>();
+        audio->sampleRate = sr;
+        const int n = (int) ch.ptr.size();
+        audio->buffer.setSize (juce::jmax (1, n), (int) ch.frames());
+        audio->buffer.clear();
+        for (int i = 0; i < n; ++i)
+            if (ch.ptr[(size_t) i]) audio->buffer.copyFrom (i, 0, ch.ptr[(size_t) i], (int) ch.len[(size_t) i]);
+        return audio;
+    }
+
+    // publish(regionId, {sr?, channels?, key?, tail?, sourceMode?, live?, settings?, clear?})
     JSValue nPublish (JSContext* c, JSValueConst, int argc, JSValueConst* argv)
     {
         if (argc < 2) return JS_UNDEFINED;
@@ -419,33 +435,74 @@ namespace
             p.drive = (float) propNum (c, live, "drive", 0.0);
         }
         JS_FreeValue (c, live);
+        p.settings = propStr (c, o, "settings");
+        { auto cl = JS_GetPropertyStr (c, o, "clear"); p.clear = JS_ToBool (c, cl) > 0; JS_FreeValue (c, cl); }
         auto chs = JS_GetPropertyStr (c, o, "channels");
-        if (JS_IsArray (chs))
-        {
-            auto audio = std::make_shared<Audio>();
-            audio->sampleRate = propNum (c, o, "sr", 48000);
-            auto n = (int) length (c, chs);
-            std::vector<std::pair<const float*, size_t>> ptrs; std::vector<JSValue> holders, vals;
-            size_t frames = 0;
-            for (int i = 0; i < n; ++i)
-            {
-                auto v = JS_GetPropertyUint32 (c, chs, (uint32_t) i);
-                size_t size = 0; JSValue h;
-                auto* b = bytes (c, v, size, h);
-                ptrs.emplace_back (reinterpret_cast<const float*> (b), size / sizeof (float));
-                frames = juce::jmax (frames, size / sizeof (float));
-                holders.push_back (h); vals.push_back (v);
-            }
-            audio->buffer.setSize (juce::jmax (1, n), (int) frames);
-            audio->buffer.clear();
-            for (int i = 0; i < n; ++i)
-                if (ptrs[(size_t) i].first) audio->buffer.copyFrom (i, 0, ptrs[(size_t) i].first, (int) ptrs[(size_t) i].second);
-            for (auto& h : holders) JS_FreeValue (c, h);
-            for (auto& v : vals) JS_FreeValue (c, v);
-            p.render = audio;
-        }
+        p.render = audioFrom (c, chs, propNum (c, o, "sr", 48000));
         JS_FreeValue (c, chs);
         self (c).host.published (p);
+        return JS_UNDEFINED;
+    }
+
+    // publishBank(id, {sr, pitches:[midi], layers:[[channels per pitch]]})
+    JSValue nPublishBank (JSContext* c, JSValueConst, int argc, JSValueConst* argv)
+    {
+        if (argc < 2) return JS_UNDEFINED;
+        auto bank = std::make_shared<Bank>();
+        bank->sampleRate = propNum (c, argv[1], "sr", 48000);
+        auto ps = JS_GetPropertyStr (c, argv[1], "pitches");
+        for (int64_t i = 0, n = length (c, ps); i < n; ++i) { auto v = JS_GetPropertyUint32 (c, ps, (uint32_t) i); bank->pitches.push_back ((int) num (c, v)); JS_FreeValue (c, v); }
+        JS_FreeValue (c, ps);
+        auto ls = JS_GetPropertyStr (c, argv[1], "layers");
+        for (int64_t l = 0, nl = length (c, ls); l < nl; ++l)
+        {
+            auto layer = JS_GetPropertyUint32 (c, ls, (uint32_t) l);
+            std::vector<AudioPtr> keys;
+            for (int64_t k = 0, nk = length (c, layer); k < nk; ++k) { auto chs = JS_GetPropertyUint32 (c, layer, (uint32_t) k); keys.push_back (audioFrom (c, chs, bank->sampleRate)); JS_FreeValue (c, chs); }
+            JS_FreeValue (c, layer);
+            if (keys.size() == bank->pitches.size()) bank->layers.push_back (std::move (keys));
+        }
+        JS_FreeValue (c, ls);
+        if (! bank->layers.empty()) self (c).host.publishedBank (str (c, argv[0]), bank);
+        return JS_UNDEFINED;
+    }
+
+    // readWavFile(path) -> {sr, channels:[Float32Array]} | null  (linked audio from another Spindle plug-in)
+    JSValue nReadWavFile (JSContext* c, JSValueConst, int argc, JSValueConst* argv)
+    {
+        if (argc < 1) return JS_NULL;
+        juce::MemoryBlock mb;
+        if (! juce::File (str (c, argv[0])).loadFileAsData (mb) || mb.getSize() < 44) return JS_NULL;
+        auto bytesVal = JS_NewUint8ArrayCopy (c, static_cast<const uint8_t*> (mb.getData()), mb.getSize());
+        auto r = nWavDecode (c, JS_UNDEFINED, 1, &bytesVal);
+        JS_FreeValue (c, bytesVal);
+        if (JS_IsException (r)) { JS_FreeValue (c, JS_GetException (c)); return JS_NULL; }
+        return r;
+    }
+
+    // linkPublish(id, metaJson, dryAudio|null, dryKey, processedAudio|null, processedKey)
+    JSValue nLinkPublish (JSContext* c, JSValueConst, int argc, JSValueConst* argv)
+    {
+        auto* hub = self (c).links.load();
+        if (hub == nullptr || argc < 6) return JS_UNDEFINED;
+        auto audioOf = [c] (JSValueConst a) -> AudioPtr {
+            if (! JS_IsObject (a)) return nullptr;
+            auto chs = JS_GetPropertyStr (c, a, "channels");
+            auto r = audioFrom (c, chs, propNum (c, a, "sr", 48000));
+            JS_FreeValue (c, chs);
+            return r;
+        };
+        // audio is only copied out of JS when its key changed (the hub knows what it wrote last)
+        const auto id = str (c, argv[0]), dryKey = str (c, argv[3]), procKey = str (c, argv[5]);
+        hub->publish (id, str (c, argv[1]),
+                      [&] { return audioOf (argv[2]); }, dryKey,
+                      [&] { return audioOf (argv[4]); }, procKey);
+        return JS_UNDEFINED;
+    }
+
+    JSValue nLinkRemove (JSContext* c, JSValueConst, int argc, JSValueConst* argv)
+    {
+        if (auto* hub = self (c).links.load(); hub != nullptr && argc >= 1) hub->remove (str (c, argv[0]));
         return JS_UNDEFINED;
     }
 
@@ -547,6 +604,10 @@ bool JsCore::boot()
     JS_SetPropertyStr (ctx, native, "onsetFlux", JS_NewCFunction (ctx, nOnsetFlux, "onsetFlux", 1));
     JS_SetPropertyStr (ctx, native, "readAudio", JS_NewCFunction (ctx, nReadAudio, "readAudio", 3));
     JS_SetPropertyStr (ctx, native, "publish", JS_NewCFunction (ctx, nPublish, "publish", 2));
+    JS_SetPropertyStr (ctx, native, "publishBank", JS_NewCFunction (ctx, nPublishBank, "publishBank", 2));
+    JS_SetPropertyStr (ctx, native, "readWavFile", JS_NewCFunction (ctx, nReadWavFile, "readWavFile", 1));
+    JS_SetPropertyStr (ctx, native, "linkPublish", JS_NewCFunction (ctx, nLinkPublish, "linkPublish", 6));
+    JS_SetPropertyStr (ctx, native, "linkRemove", JS_NewCFunction (ctx, nLinkRemove, "linkRemove", 1));
     JS_SetPropertyStr (ctx, native, "status", JS_NewCFunction (ctx, nStatus, "status", 4));
     JS_SetPropertyStr (ctx, native, "event", JS_NewCFunction (ctx, nEvent, "event", 1));
     JS_SetPropertyStr (ctx, native, "log", JS_NewCFunction (ctx, nLog, "log", 1));

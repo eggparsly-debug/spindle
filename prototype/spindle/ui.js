@@ -46,7 +46,7 @@
     /* ---------------- header ---------------- */
     renderHead() {
       const i = this.i, isR = i.kind === 'regionfx';
-      const role = isR ? `Region FX · ${esc(i.region ? i.region.name : '')}${i.region ? ` · ${i.lengthBeats().toFixed(2)} beats` : ''}` : 'Instrument';
+      const role = isR ? `Region FX · ${esc(i.region ? i.region.name : '')}${i.region ? ` · ${i.lengthBeats().toFixed(2)} beats` : ''}` : `Synthside · ${esc(i.displayName ? i.displayName() : 'instrument')}`;
       this.head.innerHTML = `<div class="sp-brand">${ICON}Spindle</div><span class="sp-role">${role}</span><span class="sp-sp"></span>
         ${isR ? `<label class="sp-lab">Clip plays <select data-h="sm"><option value="process">processed</option><option value="dry">dry</option><option value="silent">nothing (source only)</option></select></label>
         <label class="sp-lab">Tail <select data-h="tail"><option value="cut">cut at clip end</option><option value="ring">let it ring</option></select></label>
@@ -493,8 +493,8 @@
         [['cutoff', 'Cutoff'], ['res', 'Reso'], ['drive', 'Drive']].map(([k, l]) => { const cc = Object.keys(S.ccMap).find(c => S.ccMap[c] === k);
           return `<div class="sp-ctl"><span>${l}</span><input type="range" min="0" max="1" step="0.001" value="${S.live[k]}" data-lv="${k}">${i.kind === 'instrument' ? `<button data-learn="${k}" class="${i.learn === k ? 'on' : ''}">${i.learn === k ? 'move a knob…' : cc ? 'CC' + cc : 'Learn'}</button>` : '<span></span>'}</div>`; }).join('') +
         (i.kind === 'instrument' ? `<div class="sp-ctl"><span>Wheel</span><div class="sp-meter"><i data-wheel style="width:${(i.layerNow || 0) * 100}%"></i></div><span class="sp-lab">CC1 → layers</span></div>` : '');
-      liveBox.addEventListener('input', e => { const k = e.target.dataset.lv; if (k) S.live[k] = +e.target.value; });
-      liveBox.addEventListener('click', e => { const k = e.target.dataset.learn; if (!k) return; i.learn = i.learn === k ? null : k; this.renderInstRow(); });
+      liveBox.addEventListener('input', e => { const k = e.target.dataset.lv; if (k) { S.live[k] = +e.target.value; i.liveChanged && i.liveChanged(k); } });   // (VST: sent straight to the audio side)
+      liveBox.addEventListener('click', e => { const k = e.target.dataset.learn; if (!k) return; i.learn = i.learn === k ? null : k; i.learnChanged && i.learnChanged(); this.renderInstRow(); });
       const me = i.kind === 'regionfx' ? i.regionId : i.state.uid, what = i.kind === 'regionfx' ? 'clip' : 'synth';
       const users = i.dc.dependents(me).map(d => d.kind === 'regionfx' ? (d.region ? d.region.name : 'a clip') : d.displayName());
       const info = $('div', 'sp-box', `<span class="bt">Links</span><span class="sp-lab">${users.length ? `Read by: ${users.map(esc).join(', ')}. Changing this ${what} re-renders them.`
@@ -509,7 +509,7 @@
           : `<span class="sp-lab">Each key in the range is rendered through the graph ${S.bank.layers} time(s), once per mod-wheel layer. The wheel crossfades layers live.</span>`}`;
       modeBox.addEventListener('click', e => {
         const m = e.target.dataset.mode; if (m && m !== S.mode) { S.mode = m; this.refresh(); this.edit('mode'); }
-        if (e.target.hasAttribute('data-cap')) { P.capture = !P.capture; this.renderInstRow(); }
+        if (e.target.hasAttribute('data-cap')) { P.capture = !P.capture; i.captureChanged && i.captureChanged(); this.renderInstRow(); }
         if (e.target.hasAttribute('data-clr')) { P.notes = []; P.cc = {}; P.lenBeats = 0; i.render = null; this.refresh(); this.edit('clear'); }
       });
       const B = S.bank, keys = []; for (let n = 24; n <= 108; n++) keys.push(n);
@@ -527,7 +527,7 @@
         <label class="sp-lab">Release <input type="number" min="0.01" max="4" step="0.05" data-b="release" value="${B.release}" style="width:64px">s</label></div>`);
       ['lo', 'hi', 'step', 'noteBeats'].forEach(k => bank.querySelector(`[data-b=${k}]`).value = B[k]);
       bank.addEventListener('change', e => { const k = e.target.dataset.b; if (!k) return; B[k] = Math.max(k === 'layers' ? 1 : -1e9, Math.min(k === 'layers' ? 8 : 1e9, +e.target.value)); if (B.lo > B.hi) [B.lo, B.hi] = [B.hi, B.lo];
-        const cnt = Math.floor((B.hi - B.lo) / B.step + 1) * B.layers; bank.querySelector('.bt').textContent = `Note bank · ${cnt} renders`; if (k !== 'release') this.edit('bank'); this.drawLane(); });
+        const cnt = Math.floor((B.hi - B.lo) / B.step + 1) * B.layers; bank.querySelector('.bt').textContent = `Note bank · ${cnt} renders`; if (k !== 'release') this.edit('bank'); else i.liveChanged && i.liveChanged('release'); this.drawLane(); });
       R.append(modeBox, synth); if (S.mode === 'bank') R.append(bank); R.append(liveBox, info);
     }
     liveTick() {

@@ -46,7 +46,7 @@
   /* ---------------- the stand-in instance ---------------- */
   class RemoteInstance {
     constructor(snap) {
-      this.kind = 'regionfx'; this.regionId = snap.regionId; this.state = snap.state;
+      this.kind = snap.kind || 'regionfx'; this.regionId = snap.regionId; this.state = snap.state;
       this.renderer = { cache: { clear() {} } }; this.learn = null; this.layerNow = 0;
       const self = this;
       this.host = { redraw() {}, get time() { return self.T; }, sampleRate: snap.sr };
@@ -56,7 +56,7 @@
         notes: (id, startBeat, align) => (align === 'start' ? self.snap.notesFromStart : self.snap.notes)[id] || null,
         sourceInfo: id => (self.snap.sources || []).find(s => s.id === id) || null,
         synth: () => null, synths: () => [],
-        changed() {}, dependents: () => [],
+        changed() {}, dependents: () => (self.snap.dependents || []).map(name => ({ kind: 'regionfx', region: { name } })),
         refreshEditors: () => self.editor && self.editor.refresh(),
       };
       this.apply(snap);
@@ -66,11 +66,16 @@
       if (withState) this.state = snap.state;
       this.T = timeFrom(snap.tempo, snap.ts);
       this._dry = peaksAudio(snap.dry, 'dry'); this.render = peaksAudio(snap.render, 'render');
+      this.layerNow = snap.layerNow || 0; this.learn = snap.learn || null;
+      // the synth's note bank, as the lane draws it: the middle key's first and last wheel layer
+      const B = snap.bank; this.bank = B ? { pitches: B.pitches, layers: [B.first, B.last].filter(Boolean).map((p, k) => new Map([[B.pitches[B.pitches.length >> 1], peaksAudio(p, 'bank' + k)]])) } : null;
       families = snap.families || families; engineName = snap.engine || engineName;
     }
     status() { return this.stat; }
     setStatus(text, cls = '', progress = null) { this.stat = { text, cls, progress }; this.editor && this.editor.status(); }
-    lengthBeats() { return this.snap.lengthBeats || 4; }
+    lengthBeats() { return this.kind === 'instrument' ? (this.state.mode === 'phrase' ? Math.max(1, this.state.phrase.lenBeats || 4) : this.state.bank.noteBeats) : this.snap.lengthBeats || 4; }
+    displayName() { return this.snap.displayName || 'Spindle Synthside'; }
+    tempoCtx(startBeat) { const T = this.T, base = T.beatToSec(startBeat); return { beatToSec: b => T.beatToSec(startBeat + b) - base, secToBeat: s => T.secToBeat(base + s) - startBeat, clipStartBeat: startBeat }; }
     regionsForLinking() { return (this.snap.sources || []).filter(s => s.id !== this.regionId); }
     ctx() {
       const r = this.region || { startBeat: 0 }, T = this.T, base = T.beatToSec(r.startBeat);
@@ -78,7 +83,12 @@
         input: () => this._dry, source: () => null, midiNotes: (id, align) => this.dc.notes(id, r.startBeat, align), engine: ENGINE, cc: () => null, layer: null };
     }
     // every edit: send the whole state (debounced); the core re-renders only if the graph changed
-    changed() { clearTimeout(this.deb); this.deb = setTimeout(() => native('setState', this.regionId, JSON.stringify(this.state)), 120); }
+    changed() { clearTimeout(this.deb); this.deb = setTimeout(() => this.sendNow(), 120); }
+    sendNow() { clearTimeout(this.deb); return native('setState', this.regionId, JSON.stringify(this.state)); }
+    // synth controls the audio side uses directly: send at once (and throttled while dragging)
+    liveChanged() { if (this.liveT) { this.livePending = true; return; } this.sendNow(); this.liveT = setTimeout(() => { this.liveT = null; if (this.livePending) { this.livePending = false; this.liveChanged(); } }, 40); }
+    captureChanged() { this.sendNow(); }
+    learnChanged() { native('command', this.regionId, JSON.stringify({ cmd: 'learn', target: this.learn || '' })); }
     invalidate() { native('command', this.regionId, JSON.stringify({ cmd: 'render' })); }
     async extractMelody(take) { this.setStatus('finding the melody', 'busy'); await native('command', this.regionId, JSON.stringify({ cmd: 'extractMelody', take })); await refresh(true); return this.state.melody && this.state.melody.notes; }
     melodyToClip() { const m = this.state.melody; if (!m || !m.notes.length) return false; native('exportMidi', this.regionId, JSON.stringify(m.notes)); return true; }
@@ -107,6 +117,7 @@
       if (ev.type === 'status' && inst && ev.regionId === inst.regionId) { inst.stat = { text: ev.text, cls: ev.cls, progress: ev.progress }; inst.editor.status(); }
       if (ev.type === 'rendered' || ev.type === 'doc') refresh(false);
       if (ev.type === 'state' && inst && ev.regionId === inst.regionId) refresh(true);
+      if (ev.type === 'live' && inst && ev.regionId === inst.regionId) { Object.assign(inst.state.live, ev.live || {}); inst.layerNow = ev.layer || 0; inst.editor.liveTick(); }
       if (ev.type === 'notify') inst && inst.setStatus(ev.msg, 'ok');
       if (ev.type === 'settings') settingsBar(ev);
     });
@@ -119,6 +130,7 @@
     if (!info) return; const bar = document.getElementById('cdpbar');
     bar.querySelector('[data-cdp]').textContent = info.cdp || '';
     bar.classList.toggle('missing', !info.found);
+    if (info.kind === 'instrument') { const e = document.getElementById('empty'); e.querySelector('h2').textContent = 'Spindle Synthside is starting…'; e.querySelectorAll('p:not([data-reason]), ol').forEach(x => x.hidden = true); document.title = 'Spindle Synthside'; }
   }
   addEventListener('click', e => {
     if (e.target.closest('[data-pick-cdp]')) native('chooseCdpFolder').then(s => { settingsBar(parse(s)); refresh(false); });

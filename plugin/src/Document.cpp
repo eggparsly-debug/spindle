@@ -1,27 +1,19 @@
 #include "Document.h"
+#include "Settings.h"
 #include "PlaybackRenderer.h"
 #include "Scripts.h"
 
 namespace spindle
 {
-juce::PropertiesFile& Document::settings()
-{
-    static juce::PropertiesFile props ([] {
-        juce::PropertiesFile::Options o;
-        o.applicationName = "Spindle";
-        o.filenameSuffix = ".settings";
-        o.folderName = "Spindle";
-        o.osxLibrarySubFolder = "Application Support";
-        return o;
-    }());
-    return props;
-}
+juce::PropertiesFile& Document::settings() { return sharedSettings(); }
 
 Document::~Document()
 {
     *alive = false;
     cancelPendingUpdate();
+    if (linkHub) linkHub->stop();
     jsCore.reset();
+    linkHub.reset();
     if (listening && getDocument() != nullptr) getDocument()->removeListener (&docListener);
     std::lock_guard<std::mutex> g (readersLock);
     readers.clear();
@@ -53,6 +45,11 @@ void Document::ensureCore()
     auto saved = settings().getValue ("cdpFolder");
     if (saved.isNotEmpty() && juce::File (saved).isDirectory()) cdpRunner.setCdpFolder (juce::File (saved));
     jsCore.reset (new JsCore (static_cast<JsCore::Host&> (*this), cdpRunner, coreScripts(), sampleRate));
+    auto* core = jsCore.get();
+    linkHub = std::make_unique<LinkHub> ("fx-" + juce::Uuid().toString(), [core] (const juce::String& list) {
+        core->post ([core, list] { core->invoke ("setLinks", { list }); });
+    });
+    core->links = linkHub.get();
 }
 
 void Document::setCdpFolder (const juce::File& f)

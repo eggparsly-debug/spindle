@@ -40,7 +40,7 @@ jobs:
           path: cdp-win/
 
   windows:
-    name: Windows VST3 (ARA2)
+    name: Windows VST3 (Spindle ARA2 + Spindle Synthside)
     needs: cdp-windows
     runs-on: windows-latest
     steps:
@@ -62,10 +62,10 @@ jobs:
           cmake -S plugin -B build -A x64 -DJUCE_WEBVIEW2_PACKAGE_LOCATION="$env:RUNNER_TEMP/nuget" 2>&1 | Tee-Object -FilePath configure.log
           if ($LASTEXITCODE -ne 0) { Get-Content configure.log | Select-String -Pattern "error|Error|could not|Could not|generator|Generator" -Context 0,2 | Select-Object -First 15 | ForEach-Object { Write-Output "::error::configure: $($_.Line.Trim())" }; exit 1 }
 
-      - name: Build plugin and core test
+      - name: Build plug-ins and tests
         shell: pwsh
         run: |
-          cmake --build build --config Release --target Spindle_VST3 SpindleCoreTest --parallel 2>&1 | Tee-Object -FilePath build.log
+          cmake --build build --config Release --target Spindle_VST3 SpindleSynthside_VST3 SpindleCoreTest SpindleSynthTest SpindleHostSmoke --parallel 2>&1 | Tee-Object -FilePath build.log
           if ($LASTEXITCODE -ne 0) {
             # surface compiler errors as annotations (readable without the log)
             Get-Content build.log | Select-String -Pattern ": error |: fatal error |error MSB|LNK[0-9]+" | Select-Object -First 20 | ForEach-Object { Write-Output "::error::$($_.Line.Trim())" }
@@ -85,14 +85,35 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Get-Content coretest.log | Select-Object -Last 15 | ForEach-Object { Write-Output "::error::core test: $($_.Trim())" }; exit 1 }
           Get-Content coretest.log | Select-String -Pattern "OK |engine" | ForEach-Object { Write-Output "::notice::core test: $($_.Line.Trim())" }
 
-      - name: Package (CDP bundled inside the plug-in)
+      - name: Synth test (Synthside instrument + engine + links to a Region FX core)
+        shell: pwsh
+        run: |
+          build/SpindleSynthTest_artefacts/Release/SpindleSynthTest.exe "$PWD/cdp" test.wav synth-renders 2>&1 | Tee-Object -FilePath synthtest.log
+          $code = $LASTEXITCODE
+          Get-Content synthtest.log | Select-String -Pattern "FAILED" | ForEach-Object { Write-Output "::error::synth test: $($_.Line.Trim())" }
+          if ($code -ne 0) { Get-Content synthtest.log | Select-Object -Last 10 | ForEach-Object { Write-Output "::error::synth test: $($_.Trim())" }; exit 1 }
+          Write-Output "::notice::synth test: $((Get-Content synthtest.log | Select-String -Pattern '  OK ').Count) checks OK"
+
+      - name: Package (CDP bundled inside each plug-in)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item -Recurse build/Spindle_artefacts/Release/VST3/Spindle.vst3 out/
-          New-Item -ItemType Directory -Force out/Spindle.vst3/Contents/Resources | Out-Null
-          Copy-Item -Recurse cdp out/Spindle.vst3/Contents/Resources/cdp
+          Copy-Item -Recurse "build/SpindleSynthside_artefacts/Release/VST3/Spindle Synthside.vst3" out/
+          foreach ($b in @("out/Spindle.vst3", "out/Spindle Synthside.vst3")) {
+            New-Item -ItemType Directory -Force "$b/Contents/Resources" | Out-Null
+            Copy-Item -Recurse cdp "$b/Contents/Resources/cdp"
+          }
           Copy-Item plugin/INSTALL.txt out/
+
+      - name: Host smoke test (load the packaged VST3s like a DAW)
+        shell: pwsh
+        run: |
+          build/SpindleHostSmoke_artefacts/Release/SpindleHostSmoke.exe "$PWD/out/Spindle Synthside.vst3" "$PWD/out/Spindle.vst3" 2>&1 | Tee-Object -FilePath smoke.log
+          $code = $LASTEXITCODE
+          Get-Content smoke.log | Select-String -Pattern "FAILED" | ForEach-Object { Write-Output "::error::host smoke: $($_.Line.Trim())" }
+          Get-Content smoke.log | Select-String -Pattern "  OK loaded|all good" | ForEach-Object { Write-Output "::notice::host smoke: $($_.Line.Trim())" }
+          if ($code -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -102,4 +123,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: core-test-renders-windows
-          path: renders/
+          path: |
+            renders/
+            synth-renders/

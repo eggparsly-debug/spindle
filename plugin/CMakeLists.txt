@@ -75,7 +75,9 @@ set (SPINDLE_CORE_SOURCES
     src/CdpRunner.cpp src/CdpRunner.h
     src/ChildProcessRunner.cpp src/ChildProcessRunner.h
     src/JsCore.cpp src/JsCore.h
-    src/Scripts.cpp src/Scripts.h)
+    src/LinkHub.cpp src/LinkHub.h
+    src/Scripts.cpp src/Scripts.h
+    src/Settings.h)
 
 # ---------------------------------------------------------------------------
 if (SPINDLE_BUILD_TESTS)
@@ -85,6 +87,21 @@ if (SPINDLE_BUILD_TESTS)
     target_compile_definitions (SpindleCoreTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries (SpindleCoreTest PRIVATE SpindleScripts qjs
         juce::juce_core juce::juce_audio_basics juce::juce_audio_formats
+        juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+    juce_add_console_app (SpindleSynthTest PRODUCT_NAME "spindle-synth-test")
+    target_sources (SpindleSynthTest PRIVATE tests/SynthTest.cpp src/SynthEngine.cpp src/SynthEngine.h ${SPINDLE_CORE_SOURCES})
+    target_include_directories (SpindleSynthTest PRIVATE src)
+    target_compile_definitions (SpindleSynthTest PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries (SpindleSynthTest PRIVATE SpindleScripts qjs
+        juce::juce_core juce::juce_audio_basics juce::juce_audio_formats
+        juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+    # loads the built VST3s like a host would (run it on the built bundles)
+    juce_add_console_app (SpindleHostSmoke PRODUCT_NAME "spindle-host-smoke")
+    target_sources (SpindleHostSmoke PRIVATE tests/HostSmoke.cpp)
+    target_compile_definitions (SpindleHostSmoke PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries (SpindleHostSmoke PRIVATE juce::juce_audio_processors juce::juce_gui_basics
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
 endif()
 
@@ -121,6 +138,7 @@ if (SPINDLE_BUILD_PLUGIN)
         src/Document.cpp src/Document.h
         src/PlaybackRenderer.cpp src/PlaybackRenderer.h
         src/Editor.cpp src/Editor.h
+        src/WebPanel.cpp src/WebPanel.h
         src/LiveStage.h
         ${SPINDLE_CORE_SOURCES})
     target_include_directories (Spindle PRIVATE src)
@@ -131,6 +149,44 @@ if (SPINDLE_BUILD_PLUGIN)
         JUCE_VST3_CAN_REPLACE_VST2=0
         JUCE_DISPLAY_SPLASH_SCREEN=0)
     target_link_libraries (Spindle PRIVATE SpindleScripts SpindleWeb qjs
+        juce::juce_audio_utils juce::juce_gui_extra
+        PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
+
+    # ---- Spindle Synthside: the instrument (VSTi). Same JS, same CDP, its own binary. ----
+    juce_add_plugin (SpindleSynthside
+        COMPANY_NAME "Spindle"
+        COMPANY_WEBSITE "https://github.com/eggparsly-debug/spindle"
+        COMPANY_EMAIL ""
+        VERSION 0.1.0
+        BUNDLE_ID "org.spindle.synthside"
+        PLUGIN_MANUFACTURER_CODE Spdl
+        PLUGIN_CODE Spd2
+        FORMATS VST3
+        PRODUCT_NAME "Spindle Synthside"
+        IS_SYNTH TRUE
+        NEEDS_MIDI_INPUT TRUE
+        NEEDS_MIDI_OUTPUT FALSE
+        IS_MIDI_EFFECT FALSE
+        NEEDS_WEBVIEW2 TRUE
+        NEEDS_WEB_BROWSER TRUE
+        VST3_CATEGORIES Instrument Synth
+        COPY_PLUGIN_AFTER_BUILD FALSE)
+
+    target_sources (SpindleSynthside PRIVATE
+        src/SynthProcessor.cpp src/SynthProcessor.h
+        src/SynthEngine.cpp src/SynthEngine.h
+        src/SynthEditor.cpp src/SynthEditor.h
+        src/WebPanel.cpp src/WebPanel.h
+        src/LiveStage.h
+        ${SPINDLE_CORE_SOURCES})
+    target_include_directories (SpindleSynthside PRIVATE src)
+    target_compile_definitions (SpindleSynthside PUBLIC
+        JUCE_WEB_BROWSER=1
+        JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_DISPLAY_SPLASH_SCREEN=0)
+    target_link_libraries (SpindleSynthside PRIVATE SpindleScripts SpindleWeb qjs
         juce::juce_audio_utils juce::juce_gui_extra
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 endif()

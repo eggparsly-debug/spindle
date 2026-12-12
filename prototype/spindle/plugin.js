@@ -184,7 +184,7 @@
         uid: 'syn-' + Math.random().toString(36).slice(2, 9), phrase: { capture: false, notes: [], cc: {}, startBeat: 0, lenBeats: 0 }, live: { cutoff: 1, res: 0.1, drive: 0 }, ccMap: { 74: 'cutoff', 71: 'res', 73: 'drive' }, sel: g.nodes[2].id, lane: null };
       this.bank = null; this.voices = []; this.layerNow = 0; this.wasPlaying = false; this.cap = null;
     }
-    displayName() { const c = this.host.channelInfo && this.host.channelInfo(); return (c && c.name) || 'Spindle synth'; }
+    displayName() { const c = this.host.channelInfo && this.host.channelInfo(); return (c && c.name) || 'Spindle Synthside'; }
     phraseDry() {   // the captured phrase played by the synth source, before any processing
       const P = this.state.phrase; if (!P.notes.length) return null;
       const key = 'phrase' + JSON.stringify(P.notes) + JSON.stringify(this.state.synth) + P.startBeat + ':' + P.lenBeats + ':' + this.host.time.beatToSec(P.startBeat + P.lenBeats);
@@ -224,6 +224,7 @@
           layers.push(map);
         }
         this.bank = { pitches, layers }; this.setStatus(`bank ready · ${pitches.length} notes × ${L} layer${L > 1 ? 's' : ''}`, 'ok', 1);
+        this.host.publishedBank && this.host.publishedBank(this);   // the VST hands the bank to its voice engine here
       } catch (e) { if (tok === this.tok) this.setStatus(e.message, 'err'); }
       this.editor && this.editor.drawLane();
     }
@@ -238,6 +239,7 @@
         if (tok !== this.tok) return;
         const prev = this.renderKey; this.render = Core.finalise(r); this.renderKey = r.key + ':' + tok; this.setStatus(`phrase ready · ${P.notes.length} notes · ${P.lenBeats} beats`, 'ok', 1);
         this.dc.rendered(this.state.uid, prev, r.key);
+        this.host.published && this.host.published(this);
       } catch (e) { if (tok === this.tok) this.setStatus(e.message, 'err'); }
       this.editor && this.editor.drawLane();
     }

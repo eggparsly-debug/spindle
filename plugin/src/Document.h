@@ -3,6 +3,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "JsCore.h"
 #include "CdpRunner.h"
+#include "LinkHub.h"
 #include <map>
 #include <mutex>
 
@@ -106,6 +107,7 @@ private:
 
     CdpRunner cdpRunner;
     std::unique_ptr<JsCore> jsCore;
+    std::unique_ptr<LinkHub> linkHub;    // links to Spindle Synthside instances
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);   // for async callbacks
     double sampleRate = 48000;
 
