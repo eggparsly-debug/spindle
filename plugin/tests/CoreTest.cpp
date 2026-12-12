@@ -38,6 +38,7 @@ struct TestHost : JsCore::Host
         std::cout << "  " << juce::Time::getMillisecondCounter() % 100000 << " [" << id << "] " << cls << ": " << text << std::endl;
         changed.signal();
     }
+    void stateChanged (const juce::String&, const juce::String&) override {}
     void jsEvent (const juce::String& json) override { std::cout << "  event " << json << std::endl; }
     void log (const juce::String& t) override { std::cout << "  " << juce::Time::getMillisecondCounter() % 100000 << " log " << t << std::endl; }
 };

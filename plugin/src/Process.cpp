@@ -1,4 +1,6 @@
 #include "Process.h"
+#include <string>
+#include <vector>
 
 #if JUCE_WINDOWS
  #ifndef NOMINMAX

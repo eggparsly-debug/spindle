@@ -49,10 +49,20 @@ jobs:
           key: deps-win-${{ hashFiles('plugin/CMakeLists.txt') }}
 
       - name: Configure
-        run: cmake -S plugin -B build -G "Visual Studio 17 2022" -A x64
+        shell: pwsh
+        run: |
+          cmake -S plugin -B build -G "Visual Studio 17 2022" -A x64 2>&1 | Tee-Object -FilePath configure.log
+          if ($LASTEXITCODE -ne 0) { Get-Content configure.log | Select-String -Pattern "error|Error" | Select-Object -First 15 | ForEach-Object { Write-Output "::error::configure: $($_.Line.Trim())" }; exit 1 }
 
       - name: Build plugin and core test
-        run: cmake --build build --config Release --target Spindle_VST3 SpindleCoreTest --parallel
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target Spindle_VST3 SpindleCoreTest --parallel 2>&1 | Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) {
+            # surface compiler errors as annotations (readable without the log)
+            Get-Content build.log | Select-String -Pattern ": error |: fatal error |error MSB|LNK[0-9]+" | Select-Object -First 20 | ForEach-Object { Write-Output "::error::$($_.Line.Trim())" }
+            exit 1
+          }
 
       - uses: actions/download-artifact@v4
         with:
@@ -63,8 +73,9 @@ jobs:
         shell: pwsh
         run: |
           python plugin/tests/make_test_wav.py test.wav
-          build/SpindleCoreTest_artefacts/Release/SpindleCoreTest.exe "$PWD/cdp" test.wav renders
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          build/SpindleCoreTest_artefacts/Release/SpindleCoreTest.exe "$PWD/cdp" test.wav renders 2>&1 | Tee-Object -FilePath coretest.log
+          if ($LASTEXITCODE -ne 0) { Get-Content coretest.log | Select-Object -Last 15 | ForEach-Object { Write-Output "::error::core test: $($_.Trim())" }; exit 1 }
+          Get-Content coretest.log | Select-String -Pattern "OK |engine" | ForEach-Object { Write-Output "::notice::core test: $($_.Line.Trim())" }
 
       - name: Package (CDP bundled inside the plug-in)
         shell: pwsh

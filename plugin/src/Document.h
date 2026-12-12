@@ -73,6 +73,7 @@ private:
     void published (const Published&) override;
     void statusChanged (const juce::String& regionId, const juce::String& text, const juce::String& cls, double progress) override;
     void jsEvent (const juce::String& json) override;
+    void stateChanged (const juce::String& regionId, const juce::String& json) override;
     void log (const juce::String& text) override;
 
     void handleAsyncUpdate() override;   // pushes queued editor events on the message thread
@@ -109,6 +110,7 @@ private:
 
     juce::CriticalSection stateLock;
     std::map<juce::String, juce::String> pendingStates;   // restored / cloned states waiting for the JS side
+    std::map<juce::String, juce::String> states;          // mirror of every clip's state, for saving and cloning
     std::map<juce::String, juce::String> knownGeometry;   // last region info sent, to skip no-op syncs
     juce::String lastTempo;
 

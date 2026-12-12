@@ -46,6 +46,8 @@ public:
         virtual void published (const Published&) = 0;
         virtual void statusChanged (const juce::String& regionId, const juce::String& text, const juce::String& cls, double progress) = 0;
         virtual void jsEvent (const juce::String& json) = 0;
+        /** the JS side's latest state for a clip (kept in C++ so saving never waits on the JS thread) */
+        virtual void stateChanged (const juce::String& regionId, const juce::String& json) = 0;
         virtual void log (const juce::String& text) { DBG (text); juce::ignoreUnused (text); }
     };
 
@@ -71,6 +73,8 @@ public:
     // ---- for the native functions (JsCore.cpp) ----
     Host& host;
     CdpRunner& cdp;
+    juce::ThreadPool cdpPool { 2 };     // CDP jobs run here; the JS thread awaits a promise
+    JSContext* context() const noexcept { return ctx; }
 
 private:
     void run() override;

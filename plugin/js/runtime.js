@@ -59,6 +59,7 @@
   }
 
   let dc = null; const insts = new Map();
+  const mirror = id => { const i = insts.get(id); if (i) SpindleNative.stateChanged(id, JSON.stringify(i.getState())); };
   const ensureDc = () => dc || (dc = SpindlePlugin.createDocController(api));
   const live = i => ({ tail: i.state.tail, sourceMode: i.state.sourceMode, live: i.state.live });
   function peaks(a, n = 1200) {   // compact waveform for the editor
@@ -89,7 +90,7 @@
         if (!insts.has(r.id)) { const i = SpindlePlugin.createInstance(makeHost(r.id), { kind: 'regionfx', docController: D, regionId: r.id }); insts.set(r.id, i);
           if (r.state) try { Object.assign(i.state, JSON.parse(r.state)); } catch (e) { console.error('bad saved state for ' + r.id); }
           delete r.state;
-          i.bindRegion(r); }
+          i.bindRegion(r); mirror(r.id); }
         else {
           const o = old.get(r.id), geo = x => x && JSON.stringify([x.sourceId, x.startSec, x.durationSec, x.offsetSec, x.startBeat].map(v => typeof v === 'number' ? +v.toFixed(6) : v));
           insts.get(r.id).region = r;
@@ -107,6 +108,7 @@
       const needs = renderPart(s) !== renderPart(i.state);
       Object.assign(i.state, s);
       if (needs) { i.invalidate('edit'); dc.changed(id, 'linked clip edited'); }
+      mirror(id);
       SpindleNative.publish(id, { live: live(i).live, tail: i.state.tail, sourceMode: i.state.sourceMode });
       return needs;
     },
@@ -119,6 +121,7 @@
         if (c.cmd === 'extractMelody') await i.extractMelody(c.take || 'dry');
         if (c.cmd === 'clearMelody') { i.state.melody = null; dc.changed(id, 'melody cleared'); }
       } catch (e) { console.error(e && e.message || e); }
+      mirror(id);
       SpindleNative.event(JSON.stringify({ type: 'state', regionId: id }));
     },
     /* everything the editor needs to draw one clip's Spindle */

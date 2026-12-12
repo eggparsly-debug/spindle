@@ -46,7 +46,7 @@
       this.name = 'CDP8'; this.loading = new Map(); this.sent = new Set(); this.monoOnly = new Set(); this.pending = new Map(); this.seq = 0;
       // inside the VST: the host injects SpindleNative, which runs the real CDP8 programs as native processes
       this.native = root.SpindleNative || null;
-      if (this.native) { this.name = 'CDP8 (native)'; this.local = { run: async (steps, files) => new Map(this.native.run(steps.map(s => s.argv), [...files])) }; return; }
+      if (this.native) { this.name = 'CDP8 (native)'; this.local = { run: async (steps, files) => new Map(await (this.native.runAsync || this.native.run)(steps.map(s => s.argv), [...files])) }; return; }
       if (!isNode && typeof Worker !== 'undefined') {
         try {
           const src = `const R=(${cdpRunner.toString()})();onmessage=async e=>{const m=e.data;

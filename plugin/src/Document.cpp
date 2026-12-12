@@ -177,12 +177,11 @@ juce::ARAAudioModification* Document::doCreateAudioModification (juce::ARAAudioS
                                                                  const juce::ARAAudioModification* toClone) noexcept
 {
     auto* m = new juce::ARAAudioModification (src, ref, toClone);
-    if (toClone != nullptr && jsCore != nullptr)
+    if (toClone != nullptr)
     {
         // a copied clip starts with the original's Spindle graph
-        auto from = idOf (toClone), to = idOf (m);
-        auto state = jsCore->call ([this, from] { return jsCore->invoke ("getState", { from }); });
-        if (state.isNotEmpty()) { const juce::ScopedLock sl (stateLock); pendingStates[to] = state; }
+        const juce::ScopedLock sl (stateLock);
+        if (auto it = states.find (idOf (toClone)); it != states.end()) pendingStates[idOf (m)] = it->second;
     }
     return m;
 }
@@ -212,8 +211,11 @@ bool Document::doStoreObjectsToStream (juce::ARAOutputStream& out, const juce::A
     {
         auto id = idOf (m);
         juce::String state;
-        if (jsCore != nullptr) state = jsCore->call ([this, id] { return jsCore->invoke ("getState", { id }); }, 10000);
-        if (state.isEmpty()) { const juce::ScopedLock sl (stateLock); if (auto it = pendingStates.find (id); it != pendingStates.end()) state = it->second; }
+        {
+            const juce::ScopedLock sl (stateLock);
+            if (auto it = states.find (id); it != states.end()) state = it->second;
+            else if (auto p = pendingStates.find (id); p != pendingStates.end()) state = p->second;
+        }
         if (! out.writeString (id) || ! out.writeString (state)) return false;
     }
     return true;
@@ -305,6 +307,12 @@ void Document::statusChanged (const juce::String& id, const juce::String& text, 
 }
 
 void Document::jsEvent (const juce::String& json) { emit (json); }
+
+void Document::stateChanged (const juce::String& id, const juce::String& json)
+{
+    const juce::ScopedLock sl (stateLock);
+    states[id] = json;
+}
 
 void Document::log (const juce::String& text)
 {

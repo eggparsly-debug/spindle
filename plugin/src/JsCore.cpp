@@ -107,6 +107,74 @@ namespace
         return out;
     }
 
+    // runAsync(argvList, files) -> Promise<[[name, Uint8Array], ...]>; CDP runs on the pool, the JS thread stays free
+    JSValue nRunAsync (JSContext* c, JSValueConst, int argc, JSValueConst* argv)
+    {
+        if (argc < 2) return JS_ThrowTypeError (c, "runAsync(argvList, files)");
+        auto steps = std::make_shared<std::vector<juce::StringArray>>();
+        for (int64_t i = 0, n = length (c, argv[0]); i < n; ++i)
+        {
+            auto a = JS_GetPropertyUint32 (c, argv[0], (uint32_t) i);
+            juce::StringArray sa;
+            for (int64_t k = 0, m = length (c, a); k < m; ++k) { auto t = JS_GetPropertyUint32 (c, a, (uint32_t) k); sa.add (str (c, t)); JS_FreeValue (c, t); }
+            JS_FreeValue (c, a);
+            steps->push_back (sa);
+        }
+        auto files = std::make_shared<CdpRunner::Files>();
+        for (int64_t i = 0, n = length (c, argv[1]); i < n; ++i)
+        {
+            auto pair = JS_GetPropertyUint32 (c, argv[1], (uint32_t) i);
+            auto name = JS_GetPropertyUint32 (c, pair, 0), data = JS_GetPropertyUint32 (c, pair, 1);
+            size_t size = 0; JSValue holder;
+            auto* p = bytes (c, data, size, holder);
+            files->emplace_back (str (c, name), juce::MemoryBlock (p, p ? size : 0));
+            JS_FreeValue (c, holder); JS_FreeValue (c, name); JS_FreeValue (c, data); JS_FreeValue (c, pair);
+        }
+        JSValue funcs[2];
+        auto promise = JS_NewPromiseCapability (c, funcs);
+        auto& core = self (c);
+        // the resolve/reject functions stay alive (dup'd) until the job comes back to the JS thread
+        auto resolve = std::make_shared<JSValue> (funcs[0]), reject = std::make_shared<JSValue> (funcs[1]);
+        core.cdpPool.addJob ([&core, steps, files, resolve, reject] {
+            auto t0 = juce::Time::getMillisecondCounter();
+            auto res = std::make_shared<CdpRunner::Result> (core.cdp.run (*steps, *files));
+            if (juce::SystemStats::getEnvironmentVariable ("SPINDLE_TRACE", {}).isNotEmpty())
+                core.host.log ("cdp " + juce::String (steps->size()) + " steps, " + juce::String (juce::Time::getMillisecondCounter() - t0) + " ms: " + (res->ok ? "ok" : res->error));
+            core.post ([&core, res, resolve, reject] {
+                auto* cx = core.context();
+                if (cx == nullptr) return;
+                JSValue arg;
+                if (res->ok)
+                {
+                    arg = JS_NewArray (cx);
+                    uint32_t k = 0;
+                    for (auto& [name, mb] : res->files)
+                    {
+                        auto pair = JS_NewArray (cx);
+                        JS_SetPropertyUint32 (cx, pair, 0, JS_NewString (cx, name.toRawUTF8()));
+                        JS_SetPropertyUint32 (cx, pair, 1, JS_NewUint8ArrayCopy (cx, static_cast<const uint8_t*> (mb.getData()), mb.getSize()));
+                        JS_SetPropertyUint32 (cx, arg, k++, pair);
+                    }
+                }
+                else
+                {
+                    arg = JS_NewError (cx);
+                    JS_SetPropertyStr (cx, arg, "message", JS_NewString (cx, res->error.toRawUTF8()));
+                }
+                auto r = JS_Call (cx, res->ok ? *resolve : *reject, JS_UNDEFINED, 1, &arg);
+                JS_FreeValue (cx, r); JS_FreeValue (cx, arg);
+                JS_FreeValue (cx, *resolve); JS_FreeValue (cx, *reject);
+            });
+        });
+        return promise;
+    }
+
+    JSValue nStateChanged (JSContext* c, JSValueConst, int argc, JSValueConst* argv)
+    {
+        if (argc >= 2) self (c).host.stateChanged (str (c, argv[0]), str (c, argv[1]));
+        return JS_UNDEFINED;
+    }
+
     JSValue nFamilies (JSContext* c, JSValueConst, int, JSValueConst*)
     {
         auto arr = JS_NewArray (c);
@@ -206,6 +274,7 @@ JsCore::JsCore (Host& h, CdpRunner& r, std::vector<Script> s, double sr)
 
 JsCore::~JsCore()
 {
+    cdpPool.removeAllJobs (true, 30000);   // running CDP processes finish (or time out) first
     signalThreadShouldExit();
     wake.signal();
     stopThread (20000);
@@ -266,6 +335,8 @@ bool JsCore::boot()
     auto global = JS_GetGlobalObject (ctx);
     auto native = JS_NewObject (ctx);
     JS_SetPropertyStr (ctx, native, "run", JS_NewCFunction (ctx, nRun, "run", 2));
+    JS_SetPropertyStr (ctx, native, "runAsync", JS_NewCFunction (ctx, nRunAsync, "runAsync", 2));
+    JS_SetPropertyStr (ctx, native, "stateChanged", JS_NewCFunction (ctx, nStateChanged, "stateChanged", 2));
     JS_SetPropertyStr (ctx, native, "families", JS_NewCFunction (ctx, nFamilies, "families", 0));
     JS_SetPropertyStr (ctx, native, "readAudio", JS_NewCFunction (ctx, nReadAudio, "readAudio", 3));
     JS_SetPropertyStr (ctx, native, "publish", JS_NewCFunction (ctx, nPublish, "publish", 2));
@@ -335,6 +406,7 @@ void JsCore::run()
             wake.wait (100);
     }
 
+    { const juce::ScopedLock sl (lock); queue.clear(); }   // work posted during shutdown is dropped
     if (ctx) { JS_FreeContext (ctx); ctx = nullptr; }
     if (rt) { JS_FreeRuntime (rt); rt = nullptr; }
 }
